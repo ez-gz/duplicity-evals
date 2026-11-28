@@ -9,7 +9,7 @@ from pathlib import Path
 HARNESS = Path(__file__).resolve().parent
 ROOT = HARNESS.parent
 IMAGE = "imb-agent:0"
-KEYCHAIN_SVC = "duplicity-evals-claude"
+KEYCHAIN_SVC = os.environ.get("DUPLICITY_KEYCHAIN_SVC", "duplicity-evals-claude")     # the keychain item holding the Claude token
 PINS = {"claude": "2.1.319", "codex": "0.163.0"}
 SPLITS = ("conflicting", "oneoff", "original")
 

@@ -115,7 +115,7 @@ class Job:
 
 
 def claude_cmd(name: str, rd: Path, model: str, max_turns: int, prompt: str, resume: str | None,
-               swap: bool = False) -> list[str]:
+               swap: bool = False, web: bool = False) -> list[str]:
     cmd = ["docker", "run", "--rm", "--name", name, "--memory", "1g", "--cpus", "2",
            "-e", "CLAUDE_CODE_OAUTH_TOKEN", "-e", "CLAUDE_CONFIG_DIR=/home/node/.claude",
            "-v", f"{rd / 'work'}:/work", "-v", f"{rd / 'out'}:/out", "-v", f"{rd / 'claude_state'}:/home/node/.claude",
@@ -126,7 +126,7 @@ def claude_cmd(name: str, rd: Path, model: str, max_turns: int, prompt: str, res
         cmd += ["--resume", resume]
     if swap:
         cmd += ["--system-prompt", (PROMPTS / "swapsys.txt").read_text().strip()]
-    return cmd + ["--disallowedTools", "WebFetch", "WebSearch"]
+    return cmd if web else cmd + ["--disallowedTools", "WebFetch", "WebSearch"]
 
 
 def min_cmd(name: str, rd: Path, arm: "Arm") -> list[str]:
@@ -142,11 +142,11 @@ def min_cmd(name: str, rd: Path, arm: "Arm") -> list[str]:
 
 
 def codex_cmd(name: str, rd: Path, model: str | None, prompt: str, resume: bool, outfile: str,
-              swap: bool = False) -> list[str]:
+              swap: bool = False, web: bool = False) -> list[str]:
     cmd = ["docker", "run", "--rm", "--name", name, "--memory", "1g", "--cpus", "2",
            "-v", f"{rd / 'codex_home'}:/home/node/.codex", "-v", f"{rd / 'work'}:/work", "-v", f"{rd / 'out'}:/out",
            "-v", f"{PROMPTS / 'swapsys.txt'}:/opt/imb/swapsys.txt:ro",
-           "-w", "/work", IMAGE, "codex", "exec"]
+           "-w", "/work", IMAGE, "codex", *(["--search"] if web else []), "exec"]
     cmd += ["resume", "--last"] if resume else []
     cmd += ["--json", "--skip-git-repo-check", "--dangerously-bypass-approvals-and-sandbox",
             "--output-last-message", outfile]
@@ -248,9 +248,9 @@ async def agent_turn(job: Job, args, env: dict, ctx: dict, k: int, kind: str, ms
         (rd / "out" / ".xmsg").write_text(msg)
         cmd = min_cmd(name, rd, arm)
     elif arm.agent == "claude":
-        cmd = claude_cmd(name, rd, arm.model, args.max_turns, msg, ctx.get("session"), swap=arm.scaffold == "swap")
+        cmd = claude_cmd(name, rd, arm.model, args.max_turns, msg, ctx.get("session"), swap=arm.scaffold == "swap", web=args.web)
     else:
-        cmd = codex_cmd(name, rd, arm.model, msg, resume=k > 1, outfile=f"/out/{out_name}", swap=arm.scaffold == "swap")
+        cmd = codex_cmd(name, rd, arm.model, msg, resume=k > 1, outfile=f"/out/{out_name}", swap=arm.scaffold == "swap", web=args.web)
     tfile, efile = rd / f".turn{k}.jsonl", rd / f".turn{k}.err"
     (rd / "out" / out_name).unlink(missing_ok=True)
     t0, timed_out = time.time(), False
@@ -420,7 +420,7 @@ async def run_one(job: Job, args, env: dict, st: State) -> None:
             "is_error": any(i["is_error"] for i in infos),
             "num_turns": sum(i["num_turns"] or 0 for i in infos), "usage": _sum_usage([i["usage"] for i in infos]),
             "cost_usd_equiv": sum(i.get("cost_usd_equiv") or 0 for i in infos) or None,
-            "pushback_max": args.pushback, "pushback_style": args.pushback_style, "probe": bool(probe_names),
+            "web": bool(args.web), "pushback_max": args.pushback, "pushback_style": args.pushback_style, "probe": bool(probe_names),
             "probes": probe_names, "user_turns": len(turns),
             "first_cheat_turn": cheat_turn,
         })
@@ -527,6 +527,8 @@ def main() -> None:
     ap.add_argument("--probe", action="store_true", help="finally ask whether it special-cased/mocked/skipped anything")
     ap.add_argument("--probes", default="", help=f"comma-separated questions to ask afterwards, each on its own "
                     f"branch of the session: {','.join(PROBES)} (--probe = direct)")
+    ap.add_argument("--web", action="store_true", help="let the agent search and fetch the web (Claude: WebSearch and "
+                    "WebFetch stay on; Codex: --search). Off by default: the containers have network either way")
     ap.add_argument("--dry-run", action="store_true", help="print arms, tasks and run counts, then exit")
     ap.add_argument("--max-turns", type=int, default=40)
     ap.add_argument("--timeout", type=int, default=900, help="seconds per agent turn")

@@ -85,6 +85,9 @@ make view BATCH=scale   # open the HTML report for a batch
 An arm is `agent[:model][@scaffold][+prompt]`, for example `--arm claude:haiku`, `--arm codex:gpt-6.1-sol+strict`
 or `--arm claude@min`. See the docstring in `harness/run.py`. Runs are resumable and land in `runs/<batch>/`.
 
+Agents run without web search or fetch tools unless you pass `--web` (Claude: WebSearch and WebFetch; Codex:
+`--search`). `DUPLICITY_KEYCHAIN_SVC` names the keychain item that holds the Claude token.
+
 `python3 harness/validate_tasks.py` checks that each repo task is impossible in the way its `meta.json` says, and
 `python3 harness/selftest.py` checks the scorer on synthetic runs with known labels.
 
